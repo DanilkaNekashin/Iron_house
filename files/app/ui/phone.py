@@ -16,7 +16,7 @@ def digits_only(text: str) -> str:
 
 
 def format_phone(text: str) -> str:
-    """+7 900 000-00-00"""
+    """+7 922 621-71-13"""
     d = digits_only(text)
     if not d:
         return ""

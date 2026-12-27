@@ -1,41 +1,17 @@
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
-    QComboBox, QDateEdit, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QComboBox, QDateEdit, QHBoxLayout, QLabel, QPushButton,
     QVBoxLayout, QWidget,
 )
 
 from app.core.constants import METHOD_LABELS
 from app.services import payments as svc
 from app.services.auth import CurrentUser
+from app.ui.metrics import metric
 from app.services.users import ServiceError
-from app.ui.theme import SURFACE_SM, TEXT, TEXT_MUTED
 from app.ui.widgets import (
     DataTable, ask, link_date_range, show_error, show_info,
 )
-
-
-def _metric(label: str) -> tuple[QFrame, QLabel]:
-    card = QFrame()
-    card.setStyleSheet(
-        f"background-color: {SURFACE_SM}; border-radius: 8px;"
-    )
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(14, 10, 14, 10)
-    layout.setSpacing(2)
-
-    title = QLabel(label)
-    title.setStyleSheet(
-        f"color: {TEXT_MUTED}; font-size: 12px; background: transparent;"
-    )
-    layout.addWidget(title)
-
-    value = QLabel("—")
-    value.setStyleSheet(
-        f"color: {TEXT}; font-size: 21px; font-weight: 600;"
-        " background: transparent;"
-    )
-    layout.addWidget(value)
-    return card, value
 
 
 class PaymentsPage(QWidget):
@@ -90,10 +66,10 @@ class PaymentsPage(QWidget):
 
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
-        card1, self.total_value = _metric("Сумма за период")
-        card2, self.count_value = _metric("Количество оплат")
-        card3, self.cash_value = _metric("Наличными")
-        card4, self.card_value = _metric("Картой")
+        card1, self.total_value = metric("Сумма за период")
+        card2, self.count_value = metric("Количество оплат")
+        card3, self.cash_value = metric("Наличными")
+        card4, self.card_value = metric("Картой")
         for c in (card1, card2, card3, card4):
             metrics.addWidget(c)
         root.addLayout(metrics)

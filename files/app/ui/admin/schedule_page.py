@@ -41,7 +41,7 @@ class SchedulePage(QWidget):
 
         self.week_label = QLabel("")
         self.week_label.setProperty("h2", True)
-        self.week_label.setMinimumWidth(230)
+        self.week_label.setMinimumWidth(172)
         self.week_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bar.addWidget(self.week_label)
 
@@ -112,6 +112,7 @@ class SchedulePage(QWidget):
         self.enroll_table = DataTable(
             ["Клиент", "Телефон", "Статус"], stretch_column=0
         )
+        self.enroll_table.empty_text = "Выберите занятие"
         right_layout.addWidget(self.enroll_table, stretch=1)
 
         mark = QHBoxLayout()
@@ -168,9 +169,11 @@ class SchedulePage(QWidget):
     def reload_enrollments(self):
         session_id = self.table.selected_id()
         if session_id is None:
+            self.enroll_table.empty_text = "Выберите занятие"
             self.enroll_table.fill([])
             self.enroll_title.setText("Записанные клиенты")
             return
+        self.enroll_table.empty_text = "Записей пока нет"
         rows = svc.session_enrollments(session_id)
         self.enroll_table.fill(
             [

@@ -23,7 +23,7 @@ class UsersPage(QWidget):
         root.setSpacing(12)
 
         title = QLabel("Пользователи")
-        title.setStyleSheet("font-size: 18px; font-weight: bold;")
+        title.setProperty("h1", True)
         root.addWidget(title)
 
         bar = QHBoxLayout()
@@ -74,7 +74,7 @@ class UsersPage(QWidget):
         root.addLayout(actions)
 
         self.status = QLabel("")
-        self.status.setStyleSheet("color: #7f8c8d;")
+        self.status.setProperty("hint", True)
         root.addWidget(self.status)
 
     def reload(self):

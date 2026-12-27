@@ -1,35 +1,13 @@
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
-    QDateEdit, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QDateEdit, QGridLayout, QHBoxLayout, QLabel,
     QPushButton, QVBoxLayout, QWidget,
 )
 
 from app.services import trainer as svc
 from app.services.auth import CurrentUser
-from app.ui.theme import SURFACE_SM, TEXT, TEXT_MUTED
+from app.ui.metrics import ShareChart, metric
 from app.ui.widgets import link_date_range
-
-
-def _metric(label: str):
-    card = QFrame()
-    card.setStyleSheet(f"background-color: {SURFACE_SM}; border-radius: 8px;")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(16, 12, 16, 12)
-    layout.setSpacing(2)
-
-    title = QLabel(label)
-    title.setStyleSheet(
-        f"color: {TEXT_MUTED}; font-size: 12px; background: transparent;"
-    )
-    layout.addWidget(title)
-
-    value = QLabel("—")
-    value.setStyleSheet(
-        f"color: {TEXT}; font-size: 24px; font-weight: 600;"
-        " background: transparent;"
-    )
-    layout.addWidget(value)
-    return card, value
 
 
 class TrainerStatsPage(QWidget):
@@ -81,17 +59,24 @@ class TrainerStatsPage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(12)
 
-        card1, self.groups_done = _metric("Проведено групповых")
-        card2, self.groups_planned = _metric("Запланировано")
-        card3, self.personal_done = _metric("Персональных проведено")
-        card4, self.attended = _metric("Посещений клиентами")
-        card5, self.no_shows = _metric("Неявок")
-        card6, self.income = _metric("Заработано на персоналках")
+        card1, self.groups_done = metric("Проведено групповых")
+        card2, self.groups_planned = metric("Запланировано")
+        card3, self.personal_done = metric("Персональных проведено")
+        card4, self.attended = metric("Посещений клиентами")
+        card5, self.no_shows = metric("Неявок")
+        card6, self.income = metric("Доход от персональных тренировок")
 
         for i, card in enumerate([card1, card2, card3, card4, card5, card6]):
             grid.addWidget(card, i // 3, i % 3)
 
         root.addLayout(grid)
+        charts = QHBoxLayout()
+        charts.setSpacing(12)
+        self.personal_share = ShareChart("Доля персональных тренировок", True)
+        self.attendance = ShareChart("Явка на групповые занятия", True)
+        charts.addWidget(self.personal_share)
+        charts.addWidget(self.attendance)
+        root.addLayout(charts)
         root.addStretch()
 
     def _preset(self, days: int):
@@ -117,4 +102,11 @@ class TrainerStatsPage(QWidget):
         self.no_shows.setText(str(stats["no_shows"]))
         self.income.setText(
             f"{stats['personal_payout']:,.0f} ₽".replace(",", " ")
+        )
+        self.personal_share.set_values(
+            stats["personal_done"],
+            stats["groups_done"] + stats["personal_done"],
+        )
+        self.attendance.set_values(
+            stats["attended"], stats["attended"] + stats["no_shows"]
         )

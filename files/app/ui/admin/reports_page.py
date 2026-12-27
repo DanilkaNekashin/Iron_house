@@ -1,43 +1,22 @@
 from decimal import Decimal
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QDateEdit, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QPushButton, QTabWidget, QVBoxLayout, QWidget,
+    QDateEdit, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMenu,
+    QPushButton, QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from app.core.excel import export_tables
+from app.services import report_data as forms
+from app.ui.report_pdf import save_report
 from app.services import reports as svc
 from app.services.auth import CurrentUser
-from app.ui.theme import SURFACE_SM, TEXT, TEXT_MUTED
-from app.ui.widgets import DataTable, link_date_range, show_error, show_info
+from app.ui.metrics import MonthlyChart, ShareChart, metric
+from app.ui.widgets import DataTable, link_date_range, ask, show_error
 
 
 def money(value) -> str:
     return f"{value:,.0f} ₽".replace(",", " ")
-
-
-def _metric(label: str):
-    card = QFrame()
-    card.setStyleSheet(f"background-color: {SURFACE_SM}; border-radius: 8px;")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(14, 10, 14, 10)
-    layout.setSpacing(2)
-
-    title = QLabel(label)
-    title.setStyleSheet(
-        f"color: {TEXT_MUTED}; font-size: 12px; background: transparent;"
-    )
-    title.setWordWrap(True)
-    layout.addWidget(title)
-
-    value = QLabel("—")
-    value.setStyleSheet(
-        f"color: {TEXT}; font-size: 20px; font-weight: 600;"
-        " background: transparent;"
-    )
-    layout.addWidget(value)
-    return card, value
 
 
 class ReportsPage(QWidget):
@@ -85,9 +64,12 @@ class ReportsPage(QWidget):
 
         bar.addStretch()
 
-        export = QPushButton("Выгрузить в Excel")
+        export = QPushButton("Сформировать отчёт")
         export.setProperty("primary", True)
-        export.clicked.connect(self.on_export)
+        menu = QMenu(export)
+        menu.addAction("Текущая вкладка (PDF)", lambda: self.on_export())
+        menu.addAction("Все разделы (PDF)", lambda: self.on_export(True))
+        export.setMenu(menu)
         bar.addWidget(export)
 
         root.addLayout(bar)
@@ -130,15 +112,17 @@ class ReportsPage(QWidget):
         cards = [
             ("Выручка за период", "total"),
             ("По абонементам", "memberships"),
-            ("По персоналкам", "personal"),
+            ("За персональные тренировки", "personal"),
             ("Доход клуба", "club"),
             ("К выплате тренерам", "payout"),
         ]
         self.fin_values = {}
         for i, (label, key) in enumerate(cards):
-            card, value = _metric(label)
+            card, value = metric(label)
             self.fin_values[key] = value
             grid.addWidget(card, i // 3, i % 3)
+        self.fin_share = ShareChart("Доля абонементов")
+        grid.addWidget(self.fin_share, 1, 2)
         layout.addLayout(grid)
 
         sub = QLabel("Способы оплаты")
@@ -148,7 +132,7 @@ class ReportsPage(QWidget):
         self.method_table = DataTable(
             ["Способ", "Сумма", "Операций", "Доля"], stretch_column=0
         )
-        self.method_table.setMaximumHeight(170)
+        self.method_table.setMaximumHeight(132)
         layout.addWidget(self.method_table)
 
         sub2 = QLabel("Продажи по типам абонементов")
@@ -234,14 +218,31 @@ class ReportsPage(QWidget):
 
         layout.addLayout(row, stretch=1)
 
-        t3 = QLabel("Динамика по месяцам")
+        controls = QHBoxLayout()
+        t3 = QLabel("Посещения за последние 12 месяцев")
         t3.setProperty("h2", True)
-        layout.addWidget(t3)
+        controls.addWidget(t3)
+        controls.addStretch()
+        switch = QPushButton("Показать таблицу")
+        switch.setObjectName("chartMode")
+        switch.setCheckable(True)
+        controls.addWidget(switch)
+        layout.addLayout(controls)
+        views = QStackedWidget()
+        self.month_chart = MonthlyChart()
+        views.addWidget(self.month_chart)
 
         self.month_table = DataTable(
             ["Месяц", "Посещений", "Уникальных клиентов"], stretch_column=0
         )
-        layout.addWidget(self.month_table, stretch=1)
+        views.addWidget(self.month_table)
+        layout.addWidget(views, stretch=1)
+
+        def change_view(table):
+            views.setCurrentIndex(int(table))
+            switch.setText("Показать график" if table else "Показать таблицу")
+
+        switch.toggled.connect(change_view)
         return page
 
     def _clients_tab(self) -> QWidget:
@@ -261,9 +262,11 @@ class ReportsPage(QWidget):
         ]
         self.client_values = {}
         for i, (label, key) in enumerate(cards):
-            card, value = _metric(label)
+            card, value = metric(label)
             self.client_values[key] = value
             grid.addWidget(card, i // 3, i % 3)
+        self.active_share = ShareChart("С абонементом")
+        grid.addWidget(self.active_share, 1, 2)
         layout.addLayout(grid)
 
         sub = QLabel("Самые частые посетители за период")
@@ -281,6 +284,7 @@ class ReportsPage(QWidget):
     def reload(self):
         d_from, d_to = self._period()
         self.fin = svc.finance_report(d_from, d_to)
+        self.fin_share.set_values(self.fin.memberships, self.fin.total)
         self.fin_values["total"].setText(money(self.fin.total))
         self.fin_values["memberships"].setText(money(self.fin.memberships))
         self.fin_values["personal"].setText(money(self.fin.personal))
@@ -329,11 +333,16 @@ class ReportsPage(QWidget):
         ])
 
         self.months = svc.visits_by_month(12)
+        self.month_chart.set_rows(self.months)
         self.month_table.fill([
             (name, cnt, clients) for name, cnt, clients in self.months
         ])
 
         self.clients = svc.clients_report(d_from, d_to)
+        self.active_share.set_values(
+            self.clients.active,
+            self.clients.active + self.clients.without_membership,
+        )
         self.client_values["active"].setText(str(self.clients.active))
         self.client_values["expired"].setText(str(self.clients.expired))
         self.client_values["used_up"].setText(str(self.clients.used_up))
@@ -348,119 +357,35 @@ class ReportsPage(QWidget):
 
     # ---------- экспорт ----------
 
-    def on_export(self):
-        d_from, d_to = self._period()
-        period = f"Период: {d_from:%d.%m.%Y} — {d_to:%d.%m.%Y}"
-
-        default = f"IRON_HOUSE_отчёт_{d_from:%Y%m%d}_{d_to:%Y%m%d}.xlsx"
+    def on_export(self, all_tabs=False):
+        start, end = self._period()
+        index = self.tabs.currentIndex()
+        name = "Сводный" if all_tabs else self.tabs.tabText(index)
+        default = f"IRON_HOUSE_{name}_{start:%Y%m%d}_{end:%Y%m%d}.pdf"
         path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить отчёт", default, "Excel (*.xlsx)"
+            self, "Сформировать отчёт", default, "Документ PDF (*.pdf)"
         )
         if not path:
             return
 
-        total = self.fin.total or Decimal("1")
-        blocks = [
-            (
-                "Сводка по финансам",
-                ["Показатель", "Сумма, ₽"],
-                [
-                    ("Выручка за период", float(self.fin.total)),
-                    ("По абонементам", float(self.fin.memberships)),
-                    ("По персональным тренировкам", float(self.fin.personal)),
-                    ("Доход клуба", float(self.fin.club_income)),
-                    ("К выплате тренерам", float(self.fin.trainer_payout)),
-                ],
-            ),
-            (
-                "Способы оплаты",
-                ["Способ", "Сумма, ₽", "Операций", "Доля, %"],
-                [
-                    (name, float(amount), cnt,
-                     round(float(amount / total * 100)))
-                    for name, amount, cnt in self.fin.by_method
-                ],
-            ),
-            (
-                "Продажи по типам абонементов",
-                ["Тип абонемента", "Продано", "Сумма, ₽"],
-                [
-                    (name, cnt, float(amount))
-                    for name, cnt, amount in self.fin.by_membership_type
-                ],
-            ),
-            (
-                "Тренеры",
-                ["Тренер", "Групповых", "Персональных", "Всего",
-                 "Уникальных клиентов", "Выручка, ₽", "К выплате, ₽"],
-                [
-                    (r.full_name, r.groups_done, r.personal_done,
-                     r.groups_done + r.personal_done, r.unique_clients,
-                     float(r.revenue), float(r.payout))
-                    for r in self.trainers
-                ],
-            ),
-            (
-                "Направления занятий",
-                ["Направление", "Занятий", "Записей", "Посетили",
-                 "Заполняемость, %"],
-                [
-                    (r.name, r.sessions, r.enrollments, r.attended,
-                     r.avg_fill)
-                    for r in self.groups
-                ],
-            ),
-            (
-                "Посещаемость по дням недели",
-                ["День", "Посещений"],
-                [(name, cnt) for name, cnt in self.weekdays],
-            ),
-            (
-                "Посещаемость по часам",
-                ["Час", "Посещений"],
-                [(name, cnt) for name, cnt in self.hours],
-            ),
-            (
-                "Динамика по месяцам",
-                ["Месяц", "Посещений", "Уникальных клиентов"],
-                [
-                    (name, cnt, clients)
-                    for name, cnt, clients in self.months
-                ],
-            ),
-            (
-                "Абонементы",
-                ["Статус", "Количество"],
-                [
-                    ("Активные", self.clients.active),
-                    ("Истёкшие", self.clients.expired),
-                    ("Израсходованные", self.clients.used_up),
-                    ("Закрытые досрочно", self.clients.closed),
-                    ("Клиентов без абонемента",
-                     self.clients.without_membership),
-                ],
-            ),
-            (
-                "Самые частые посетители",
-                ["Клиент", "Посещений", "Последний визит"],
-                [
-                    (name, cnt, last)
-                    for name, cnt, last in self.clients.top_visitors
-                ],
-            ),
-        ]
-
         try:
-            saved = export_tables(
-                path, "Сводный отчёт по работе зала", period, blocks
+            builders = [
+                lambda: forms.finance(self.fin),
+                lambda: forms.trainers(self.trainers),
+                lambda: forms.groups(self.groups),
+                lambda: forms.visits(self.weekdays, self.hours, self.months),
+                lambda: forms.clients(self.clients),
+            ]
+            reports = ([build() for build in builders] if all_tabs
+                       else [builders[index]()])
+            saved = save_report(
+                path, reports, (start, end), self.user.full_name
             )
-        except Exception as e:
-            show_error(
-                self, "Ошибка",
-                f"Не удалось сохранить файл.\n\n{e}",
-            )
+        except Exception as error:
+            show_error(self, "Ошибка", f"Не удалось создать PDF.\n\n{error}")
             return
-
-        show_info(
-            self, "Готово", f"Отчёт сохранён:\n{saved}"
-        )
+        if ask(self, "Отчёт сформирован",
+               f"Файл сохранён в {saved}\n\nОткрыть PDF?", default_yes=True):
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(saved))):
+                show_error(self, "Не удалось открыть PDF",
+                           f"Откройте файл вручную.\n{saved}")

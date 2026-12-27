@@ -1,16 +1,17 @@
 import re
 
 from PySide6.QtCore import (
-    QDate, QDateTime, QLocale, QPointF, QTime, Qt, QTimer,
+    QDate, QDateTime, QLocale, QPointF, QRectF, QTime, Qt, QTimer,
 )
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView, QHeaderView, QMessageBox, QTableWidget,
-    QTableWidgetItem, QWidget,
+    QStyledItemDelegate, QStyleOptionViewItem, QTableWidgetItem, QWidget,
 )
 
 from app.ui.theme import (
-    ACCENT, BG, BORDER, DANGER_FG, SUCCESS_FG, TEXT, TEXT_MUTED,
+    ACCENT, BG, BORDER, DANGER_FG, STATUS_COLORS, SUCCESS_FG, TEXT, TEXT_MUTED,
+    TEXT_HINT, GLOW,
 )
 
 DATE_RE = re.compile(
@@ -208,14 +209,79 @@ class _Cell(QTableWidgetItem):
         return mine < theirs
 
 
+class StatusDelegate(QStyledItemDelegate):
+    """Цветной статус без отдельных виджетов и изменения данных ячейки."""
+
+    tones = {
+        "ok": {"Активен", "Работает", "Посетил", "Проведено", "Проведена"},
+        "pending": {"Записан", "Запланировано", "Запланирована", "Ожидается"},
+        "bad": {"Отменено", "Отменена", "Заблокирован", "Не явился"},
+        "off": {"Истёк", "Израсходован", "Закрыт администратором",
+                "Отключён", "Уволен"},
+    }
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        size.setWidth(option.fontMetrics.horizontalAdvance(index.data() or "")
+                      + 42)
+        return size
+
+    def paint(self, painter, option, index):
+        text = index.data() or ""
+        tone = next((k for k, values in self.tones.items() if text in values),
+                    "off")
+        bg, fg = STATUS_COLORS[tone]
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.text = ""
+        from PySide6.QtWidgets import QStyle
+        opt.widget.style().drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget
+        )
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        font = option.font
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(font)
+        fm = painter.fontMetrics()
+        width = min(option.rect.width() - 8, fm.horizontalAdvance(text) + 29)
+        rect = QRectF(0, 0, width, 22)
+        rect.moveCenter(QRectF(option.rect).center())
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(bg))
+        painter.drawRoundedRect(rect, 11, 11)
+        painter.setBrush(QColor(fg))
+        painter.drawEllipse(QPointF(rect.left() + 10, rect.center().y()), 3, 3)
+        painter.setPen(QColor(fg))
+        painter.drawText(
+            rect.adjusted(18, 0, -4, 0),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            fm.elidedText(text, Qt.TextElideMode.ElideRight, width - 22),
+        )
+        painter.restore()
+
+
 class DataTable(QTableWidget):
     """Таблица только для чтения с выделением строк целиком."""
 
     def __init__(self, headers: list[str], stretch_column: int = -1):
         super().__init__()
         self._headers = headers
+        self.empty_text = "Нет данных для отображения"
+        self.setMouseTracking(True)
+        self.setShowGrid(False)
+        self.setWordWrap(False)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.verticalHeader().setDefaultSectionSize(34)
         self.setColumnCount(len(headers))
         self.setHorizontalHeaderLabels(headers)
+        if "Статус" in headers:
+            self.status_delegate = StatusDelegate(self)
+            self.setItemDelegateForColumn(
+                headers.index("Статус"), self.status_delegate
+            )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
@@ -235,6 +301,23 @@ class DataTable(QTableWidget):
                 stretch_column, QHeaderView.ResizeMode.Stretch
             )
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        area = self.viewport().rect()
+        if self.rowCount() == 0 and area.height() >= 19:
+            with QPainter(self.viewport()) as painter:
+                painter.setPen(QColor(TEXT_HINT))
+                if area.height() >= 96:
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                    x, y = area.center().x(), area.center().y() - 17
+                    painter.setPen(QColor(GLOW))
+                    painter.drawRoundedRect(x - 13, y - 10, 26, 20, 4, 4)
+                    painter.drawLine(x - 7, y - 3, x + 7, y - 3)
+                    painter.drawLine(x - 7, y + 3, x + 2, y + 3)
+                    painter.setPen(QColor(TEXT_HINT))
+                    area.adjust(0, 34, 0, 0)
+                painter.drawText(area, Qt.AlignCenter, self.empty_text)
+
     def fill(self, rows: list[tuple], row_ids: list[int] | None = None):
         """Заполняет таблицу. row_ids — id записей, скрытые от пользователя."""
         self.setSortingEnabled(False)
@@ -242,6 +325,10 @@ class DataTable(QTableWidget):
         for r, row in enumerate(rows):
             for c, value in enumerate(row):
                 item = _Cell("" if value is None else str(value))
+                if item.text():
+                    item.setToolTip(item.text())
+                if item.text().endswith(("₽", "%")):
+                    item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 if row_ids is not None and c == 0:
                     item.setData(Qt.ItemDataRole.UserRole, row_ids[r])
                 self.setItem(r, c, item)

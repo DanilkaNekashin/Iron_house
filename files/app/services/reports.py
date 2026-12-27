@@ -317,7 +317,9 @@ def visits_by_hour(d_from: date, d_to: date) -> list[tuple[str, int]]:
     return [(f"{h:02d}:00", int(rows.get(h, 0))) for h in sorted(hours)]
 
 
-def visits_by_month(months: int = 12) -> list[tuple[str, int, int]]:
+def visits_by_month(
+    months: int = 12, *, client_id: int | None = None
+) -> list[tuple[str, int, int]]:
     """Возвращает: месяц, посещений, уникальных клиентов."""
     today = date.today()
 
@@ -334,6 +336,9 @@ def visits_by_month(months: int = 12) -> list[tuple[str, int, int]]:
     _, end = _bounds(today, today)
 
     bucket = func.date_trunc("month", Visit.visit_datetime)
+    filters = [Visit.visit_datetime.between(start, end)]
+    if client_id is not None:
+        filters.append(ClientMembership.client_id == client_id)
     with SessionLocal() as s:
         rows = {
             (d.year, d.month): (count, clients)
@@ -347,7 +352,7 @@ def visits_by_month(months: int = 12) -> list[tuple[str, int, int]]:
                     ClientMembership,
                     Visit.client_membership_id == ClientMembership.id,
                 )
-                .where(Visit.visit_datetime.between(start, end))
+                .where(*filters)
                 .group_by(bucket)
             )
         }

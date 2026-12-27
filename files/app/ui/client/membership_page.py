@@ -1,36 +1,16 @@
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QLabel, QVBoxLayout, QWidget,
+    QGridLayout, QLabel, QVBoxLayout, QWidget,
 )
 
 from app.services import client as svc
 from app.services.auth import CurrentUser
+from app.services.reports import visits_by_month
+from app.ui.metrics import MonthlyChart, metric
 from app.ui.theme import (
-    DANGER_BG, DANGER_FG, SUCCESS_BG, SUCCESS_FG, SURFACE_SM,
-    TEXT, TEXT_MUTED, WARNING_BG, WARNING_FG,
+    DANGER_BG, DANGER_FG, SUCCESS_BG, SUCCESS_FG,
+    WARNING_BG, WARNING_FG,
 )
 from app.ui.widgets import DataTable
-
-
-def _metric(label: str):
-    card = QFrame()
-    card.setStyleSheet(f"background-color: {SURFACE_SM}; border-radius: 8px;")
-    layout = QVBoxLayout(card)
-    layout.setContentsMargins(16, 12, 16, 12)
-    layout.setSpacing(2)
-
-    title = QLabel(label)
-    title.setStyleSheet(
-        f"color: {TEXT_MUTED}; font-size: 12px; background: transparent;"
-    )
-    layout.addWidget(title)
-
-    value = QLabel("—")
-    value.setStyleSheet(
-        f"color: {TEXT}; font-size: 22px; font-weight: 600;"
-        " background: transparent;"
-    )
-    layout.addWidget(value)
-    return card, value
 
 
 class MembershipPage(QWidget):
@@ -55,17 +35,20 @@ class MembershipPage(QWidget):
 
         grid = QGridLayout()
         grid.setSpacing(12)
-        card1, self.type_value = _metric("Тип абонемента")
-        card2, self.until_value = _metric("Действует до")
-        card3, self.left_value = _metric("Остаток")
-        card4, self.section_value = _metric("Секция ТА")
+        card1, self.type_value = metric("Тип абонемента", small=True)
+        card2, self.until_value = metric("Действует до")
+        card3, self.left_value = metric("Остаток")
+        card4, self.section_value = metric("Секция ТА")
         for i, c in enumerate([card1, card2, card3, card4]):
             grid.addWidget(c, 0, i)
         root.addLayout(grid)
 
-        self.type_value.setStyleSheet(
-            self.type_value.styleSheet().replace("22px", "16px")
-        )
+        visits = QLabel("Мои посещения за последние 12 месяцев")
+        visits.setProperty("h2", True)
+        root.addWidget(visits)
+        self.chart = MonthlyChart(personal=True)
+        self.chart.setMaximumHeight(220)
+        root.addWidget(self.chart, stretch=1)
 
         subtitle = QLabel("История абонементов")
         subtitle.setProperty("h2", True)
@@ -133,4 +116,5 @@ class MembershipPage(QWidget):
         else:
             self.section_value.setText("—")
 
+        self.chart.set_rows(visits_by_month(client_id=self.user.id))
         self.table.fill(svc.my_memberships_history(self.user.id))

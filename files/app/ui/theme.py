@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 # --- Палитра ---
@@ -13,11 +14,20 @@ BORDER_SOFT = "#2F2F2F"
 ROW_ALT = "#272727"
 FIELD = "#2A2A2A"
 FIELD_FOCUS = "#332F2A"
-TEXT_MUTED = "#A79781"
-TEXT_HINT = "#8A7C69"
+PANEL = "#2D2827"
+LINE = "#4D3D39"
+GLOW = "#E0755F"
+TEXT_MUTED = "#C1AE9B"
+TEXT_HINT = "#AF9D8B"
 TEXT_DISABLED = "#6B6156"
 MENU_HOVER = "#5A2E28"
-ROW_SELECTED = "#3A2A26"
+ROW_SELECTED = "#52332D"
+STATUS_COLORS = {
+    "ok": ("#233D33", "#A2DFBB"),
+    "pending": ("#483620", "#FFD48C"),
+    "bad": ("#492829", "#FFADA5"),
+    "off": ("#393739", "#D0C8C6"),
+}
 ACCENT_HOVER = "#9E2222"
 ACCENT_PRESSED = "#6E1616"
 SURFACE_SM_HOVER = "#5E564C"
@@ -28,7 +38,12 @@ DANGER_BG, DANGER_FG = "#3D2320", "#CE6A5C"
 
 
 def resource_path(name: str) -> str:
-    base = Path(__file__).resolve().parent.parent
+    """Путь к файлу ресурсов — работает и в разработке, и в собранном exe."""
+    if hasattr(sys, "_MEIPASS"):
+        # IronHouse.spec кладёт ресурсы в app/resources внутри сборки
+        base = Path(sys._MEIPASS) / "app"
+    else:
+        base = Path(__file__).resolve().parent.parent
     return str(base / "resources" / name)
 
 
@@ -52,7 +67,7 @@ QWidget {{
 QLabel {{ background: transparent; }}
 QLabel[muted="true"] {{ color: {TEXT_MUTED}; }}
 QLabel[hint="true"]  {{ color: {TEXT_HINT}; font-size: 12px; }}
-QLabel[h1="true"] {{ font-size: 19px; font-weight: 600; }}
+QLabel[h1="true"] {{ font-size: 21px; font-weight: 600; }}
 QLabel[h2="true"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[error="true"] {{ color: {DANGER_FG}; }}
 
@@ -67,8 +82,8 @@ QSpinBox, QDoubleSpinBox, QDateEdit, QDateTimeEdit, QTimeEdit {{
     selection-color: {TEXT};
 }}
 QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus,
-QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QDateTimeEdit:focus {{
-    border: 1px solid {ACCENT};
+QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QDateTimeEdit:focus, QTimeEdit:focus {{
+    border: 1px solid {GLOW};
     background-color: {FIELD_FOCUS};
 }}
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled,
@@ -151,7 +166,7 @@ QComboBox {{
     min-height: 20px;
 }}
 QComboBox:hover {{ border: 1px solid {SURFACE_SM}; }}
-QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox:focus {{ border: 1px solid {GLOW}; background: {FIELD_FOCUS}; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox::down-arrow {{
     image: url({DOWN_ICON});
@@ -181,8 +196,10 @@ QPushButton:pressed {{ background-color: {SURFACE_SM_HOVER}; }}
 QPushButton:disabled {{ color: {TEXT_DISABLED}; border-color: {BORDER}; }}
 
 QPushButton[primary="true"] {{
-    background-color: {ACCENT};
-    border: 1px solid {ACCENT};
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+        stop:0 {ACCENT_HOVER}, stop:1 {ACCENT});
+    color: #FFF0DF;
+    border: 1px solid #AC3D32;
     font-weight: 600;
 }}
 QPushButton[primary="true"]:hover   {{ background-color: {ACCENT_HOVER}; border-color: {ACCENT_HOVER}; }}
@@ -206,13 +223,15 @@ QTableWidget, QTableView, QTreeView {{
     outline: none;
 }}
 QTableWidget::item, QTableView::item {{ padding: 7px 8px; border: none; }}
+QTableWidget::item:hover:!selected {{ background-color: #392F2C; }}
 QTableWidget::item:selected, QTableView::item:selected {{
     background-color: {ROW_SELECTED};
     color: {TEXT};
 }}
-QHeaderView {{ background-color: {SURFACE_SM}; }}
+QHeaderView {{ background-color: {PANEL}; }}
 QHeaderView::section {{
-    background-color: {SURFACE_SM};
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 #403632, stop:1 #362F2C);
     color: {TEXT};
     padding: 8px 8px;
     border: none;
@@ -222,23 +241,61 @@ QHeaderView::section {{
 QHeaderView::section:last {{ border-right: none; }}
 QTableCornerButton::section {{ background-color: {SURFACE_SM}; border: none; }}
 
+/* --- Шапка и карточки --- */
+QFrame#header {{
+    background-color: #201D1C;
+    border-bottom: 1px solid {LINE};
+}}
+QLabel#wordmark {{
+    color: {TEXT}; font-size: 17px; font-weight: 700; letter-spacing: 2px;
+}}
+QLabel#identity {{ font-size: 14px; font-weight: 600; }}
+QLabel#role {{ font-size: 12px; color: {TEXT_MUTED}; }}
+QLabel#avatar {{
+    border-radius: 18px; border: 1px solid #854234;
+    color: {TEXT}; background-color: {SURFACE_LG};
+    font-size: 13px; font-weight: bold;
+}}
+QPushButton#motion {{ padding: 5px 10px; font-size: 12px; }}
+QPushButton#motion:checked {{
+    background-color: {SURFACE_LG}; border-color: #8D483D;
+}}
+QPushButton#motion:!checked {{ color: {TEXT_MUTED}; }}
+QFrame#metric {{
+    border: 1px solid {LINE}; border-radius: 10px;
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1,
+        stop:0 #372D29, stop:1 {PANEL});
+}}
+QFrame#metric:hover {{ border-color: #88564B; }}
+QFrame#metric QLabel[muted="true"] {{ font-size: 13px; }}
+QLabel#metricValue {{ font-size: 21px; font-weight: 600; }}
+QLabel#metricSmall {{ font-size: 16px; font-weight: 600; }}
+QLabel#loginHeading {{ font-size: 23px; font-weight: 600; }}
+QWidget#login QLineEdit {{ font-size: 14px; padding: 8px 12px; }}
+QWidget#login QLabel[hint="true"] {{ font-size: 13px; color: {TEXT}; }}
+QPushButton#signIn {{ font-size: 15px; min-height: 26px; }}
+QPushButton#chartMode {{ font-size: 12px; padding: 3px 12px; }}
+QPushButton:focus {{ border-color: {TEXT_MUTED}; }}
 /* --- Боковое меню --- */
 QListWidget[nav="true"] {{
-    background-color: {SURFACE_LG};
-    border: none;
-    outline: none;
-    font-size: 14px;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+        stop:0 {SURFACE_LG}, stop:0.65 #321E1C, stop:1 #271D1C);
+    border: none; border-radius: 0; outline: none;
+    font-size: 14px; padding: 10px 8px;
 }}
 QListWidget[nav="true"]::item {{
-    padding: 11px 16px;
-    border-left: 3px solid transparent;
+    padding: 12px 9px;
+    margin: 2px;
     color: {TEXT};
+    border-radius: 7px;
 }}
 QListWidget[nav="true"]::item:hover {{ background-color: {MENU_HOVER}; }}
 QListWidget[nav="true"]::item:selected {{
-    background-color: {ACCENT};
-    border-left: 3px solid {TEXT};
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+        stop:0 {ACCENT_HOVER}, stop:1 {ACCENT_PRESSED});
+    color: #FFF1DB;
 }}
+QFrame#marker {{ background-color: {TEXT}; border-radius: 1px; }}
 
 QListWidget {{
     background-color: {FIELD};
@@ -273,8 +330,8 @@ QTabBar::tab {{
     border: none;
     border-bottom: 2px solid transparent;
 }}
-QTabBar::tab:hover {{ color: {TEXT}; }}
-QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT}; }}
+QTabBar::tab:hover {{ color: #FFE3C6; background: {PANEL}; }}
+QTabBar::tab:selected {{ color: #FFE3C6; border-bottom: 2px solid {GLOW}; }}
 
 /* --- Флажки --- */
 QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
@@ -292,11 +349,11 @@ QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {ACCENT}; }}
 
 /* --- Полосы прокрутки --- */
-QScrollBar:vertical {{ background: {BG}; width: 11px; margin: 0; }}
-QScrollBar:horizontal {{ background: {BG}; height: 11px; margin: 0; }}
+QScrollBar:vertical {{ background: {BG}; width: 8px; margin: 0; }}
+QScrollBar:horizontal {{ background: {BG}; height: 8px; margin: 0; }}
 QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
     background: {SURFACE_SM};
-    border-radius: 5px;
+    border-radius: 4px;
     min-height: 30px; min-width: 30px;
 }}
 QScrollBar::handle:hover {{ background: {SURFACE_SM_HOVER}; }}
@@ -381,6 +438,22 @@ QProgressBar::chunk {{ background-color: {ACCENT}; border-radius: 5px; }}
 
 QSplitter::handle {{ background-color: {BORDER}; }}
 QFrame[line="true"] {{ background-color: {BORDER}; max-height: 1px; border: none; }}
+"""
+
+
+COMPACT_QSS = """
+QListWidget[nav="true"] { font-size: 13px; padding: 6px 4px; }
+QListWidget[nav="true"]::item { padding: 7px 6px; margin: 1px; }
+QPushButton { padding: 5px 8px; }
+QPushButton::menu-indicator { subcontrol-position: right center; }
+QPushButton[primary="true"]:open { background-color: #6E1616; }
+QTabBar::tab { padding: 6px 11px; }
+QHeaderView::section { padding: 6px 5px; }
+QTableWidget::item { padding: 4px 5px; }
+QLabel[h1="true"] { font-size: 18px; }
+QLabel#metricValue { font-size: 18px; }
+QLabel#identity { font-size: 13px; }
+QLabel#wordmark { letter-spacing: 1px; }
 """
 
 

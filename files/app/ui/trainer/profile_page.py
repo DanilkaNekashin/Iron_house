@@ -21,8 +21,8 @@ class TrainerProfilePage(QWidget):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(14)
+        root.setContentsMargins(20, 14, 20, 14)
+        root.setSpacing(9)
 
         title = QLabel("Профиль")
         title.setProperty("h1", True)
@@ -30,7 +30,7 @@ class TrainerProfilePage(QWidget):
 
         info_box = QGroupBox("Данные тренера")
         info = QFormLayout(info_box)
-        info.setSpacing(8)
+        info.setSpacing(5)
 
         self.fio = QLabel("—")
         info.addRow("ФИО", self.fio)
@@ -57,7 +57,7 @@ class TrainerProfilePage(QWidget):
 
         contacts_box = QGroupBox("Контакты")
         contacts = QFormLayout(contacts_box)
-        contacts.setSpacing(8)
+        contacts.setSpacing(5)
 
         self.phone = PhoneEdit()
         contacts.addRow("Телефон", self.phone)
@@ -72,7 +72,7 @@ class TrainerProfilePage(QWidget):
 
         pwd_box = QGroupBox("Смена пароля")
         pwd = QFormLayout(pwd_box)
-        pwd.setSpacing(8)
+        pwd.setSpacing(5)
 
         self.old_pwd = QLineEdit()
         self.old_pwd.setEchoMode(QLineEdit.EchoMode.Password)

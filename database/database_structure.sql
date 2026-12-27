@@ -288,4 +288,150 @@ BEGIN
 END;
 $$;
 
+
+SET LOCAL search_path = public, pg_catalog;
+SET LOCAL lock_timeout = '5s';
+
+CREATE OR REPLACE FUNCTION public.ih_group_limit()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    seats integer;
+    previous_id integer;
+BEGIN
+    IF NEW.status NOT IN ('enrolled', 'attended') THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        previous_id := OLD.id;
+    END IF;
+
+    -- При стандартном READ COMMITTED записи на одно время проверяются по очереди.
+    SELECT capacity INTO STRICT seats FROM public.group_sessions
+    WHERE id = NEW.group_session_id FOR UPDATE;
+    IF (SELECT count(*) FROM public.group_enrollments
+        WHERE group_session_id = NEW.group_session_id
+          AND status IN ('enrolled', 'attended')
+          AND id IS DISTINCT FROM previous_id) >= seats THEN
+        RAISE EXCEPTION 'В группе нет свободных мест' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_group_limit
+BEFORE INSERT OR UPDATE ON public.group_enrollments
+FOR EACH ROW EXECUTE FUNCTION public.ih_group_limit();
+
+CREATE OR REPLACE FUNCTION public.ih_slot_limit()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    seats integer;
+    previous_id integer;
+BEGIN
+    IF NEW.status NOT IN ('booked', 'done') THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        previous_id := OLD.id;
+    END IF;
+
+    -- При стандартном READ COMMITTED записи на одно время проверяются по очереди.
+    SELECT capacity INTO STRICT seats FROM public.trainer_slots
+    WHERE id = NEW.slot_id FOR UPDATE;
+    IF (SELECT count(*) FROM public.personal_trainings
+        WHERE slot_id = NEW.slot_id
+          AND status IN ('booked', 'done')
+          AND id IS DISTINCT FROM previous_id) >= seats THEN
+        RAISE EXCEPTION 'В слоте тренера нет свободных мест' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_slot_limit
+BEFORE INSERT OR UPDATE ON public.personal_trainings
+FOR EACH ROW EXECUTE FUNCTION public.ih_slot_limit();
+
+CREATE OR REPLACE FUNCTION public.ih_payment_owner()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    owner_id integer;
+BEGIN
+    IF NEW.client_membership_id IS NOT NULL THEN
+        SELECT client_id INTO STRICT owner_id FROM public.client_memberships
+        WHERE id = NEW.client_membership_id FOR SHARE;
+    ELSIF NEW.personal_training_id IS NOT NULL THEN
+        SELECT client_id INTO STRICT owner_id FROM public.personal_trainings
+        WHERE id = NEW.personal_training_id FOR SHARE;
+    END IF;
+    IF NEW.client_id IS DISTINCT FROM owner_id THEN
+        RAISE EXCEPTION 'Услуга оформлена на другого клиента' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_payment_owner
+BEFORE INSERT OR UPDATE ON public.payments
+FOR EACH ROW EXECUTE FUNCTION public.ih_payment_owner();
+
+CREATE OR REPLACE FUNCTION public.ih_record_date()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    entry_date date;
+    exit_date date;
+BEGIN
+    SELECT joined_at, left_at INTO STRICT entry_date, exit_date
+    FROM public.section_members WHERE id = NEW.member_id FOR SHARE;
+    IF NEW.record_date > CURRENT_DATE OR NEW.record_date < entry_date
+       OR NEW.record_date > exit_date THEN
+        RAISE EXCEPTION 'Дата аттестации вне допустимого периода' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_record_date
+BEFORE INSERT OR UPDATE ON public.section_records
+FOR EACH ROW EXECUTE FUNCTION public.ih_record_date();
+-- Контроль ранее загруженных строк. Процедура не меняет данные.
+CREATE OR REPLACE PROCEDURE public.check_integrity()
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF EXISTS (
+        SELECT g.id FROM public.group_sessions g
+        JOIN public.group_enrollments e ON e.group_session_id = g.id
+        WHERE e.status IN ('enrolled', 'attended')
+        GROUP BY g.id HAVING count(*) > g.capacity
+    ) THEN
+        RAISE EXCEPTION 'Превышена вместимость группы' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT s.id FROM public.trainer_slots s
+        JOIN public.personal_trainings t ON t.slot_id = s.id
+        WHERE t.status IN ('booked', 'done')
+        GROUP BY s.id HAVING count(*) > s.capacity
+    ) THEN
+        RAISE EXCEPTION 'Превышена вместимость слота' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.payments p
+        LEFT JOIN public.client_memberships m ON m.id = p.client_membership_id
+        LEFT JOIN public.personal_trainings t ON t.id = p.personal_training_id
+        WHERE p.client_id IS DISTINCT FROM coalesce(m.client_id, t.client_id)
+    ) THEN
+        RAISE EXCEPTION 'Оплата связана с чужой услугой' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.section_records r
+        JOIN public.section_members m ON m.id = r.member_id
+        WHERE r.record_date < m.joined_at OR r.record_date > m.left_at
+           OR r.record_date > CURRENT_DATE
+    ) THEN
+        RAISE EXCEPTION 'Недопустимая дата аттестации' USING ERRCODE = '23514';
+    END IF;
+END;
+$$;
+
+CALL public.check_integrity();
 COMMIT;
